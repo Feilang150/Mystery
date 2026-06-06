@@ -32,19 +32,19 @@ class ConversationApp:
 
     def start_conversation(self, scene_name, conversation_function, initoal_text):
         # 显示初始文本
-        speak_text(initial_text)
+        speak_text(initoal_text)
         # 获取用户输入
-        user_input = simpledialog.askstring(f"{scene_name} 对话练习", f"AI: {initial_text}\n您: ")
+        user_input = simpledialog.askstring(f"{scene_name} 对话练习", f"AI: {initoal_text}\n您: ")
 
         if user_input:
             # 发音评测
-            if evaluate_pronunciation(user_input,initial_text):
+            if evaluate_pronunciation(user_input,initoal_text):
                 conversation_function(user_input)
             else:
                 messagebox.showerror("发音评测", "请再试一次。")
         else:
             messagebox.showinfo("无效输入", "请输入有效的对话内容。")
-            self.start_conversation(scene_name, conversation_function, initial_text)
+            self.start_conversation(scene_name, conversation_function, initoal_text)
     
     def main():
         root = tk.Tk()
