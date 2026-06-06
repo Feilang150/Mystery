@@ -1,3 +1,3 @@
 # app/__init__.py
 
-from .main import start_conversation
+from .main import ConversationApp

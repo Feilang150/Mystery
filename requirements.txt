@@ -1,3 +1,8 @@
 # 项目所需Python库
-# flask==2.0.1
-# transformers==4.11.3
+flask==2.0.1
+transformers==4.11.3
+tokenizers==0.12.1
+SpeechRecognition==3.8.1
+pyaudio==0.2.12
+gTTS==2.2.3
+text2speech==0.3.1
