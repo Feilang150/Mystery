@@ -1,4 +1,4 @@
-from app.scenes import interview, dining, meeting
+from scenes import interview, dining, meeting
 
 def start_conversation():
     print("请选择一个场景进行对话练习：")
