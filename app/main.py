@@ -260,6 +260,7 @@ class InputDialog:
         self.is_recording = False  # 停止录音状态
         self.result = None
         self.dialog.destroy()
+        self.root.quit()
     
     def show(self):
         """显示对话框并返回结果"""
