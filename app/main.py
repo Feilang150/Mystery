@@ -2,6 +2,10 @@ import tkinter as tk
 from tkinter import messagebox,simpledialog, ttk
 from app.scenes import interview, dining, meeting
 from app.speech import recognize_speech_from_microphone, speak_text
+import pyaudio
+import wave
+import audioop
+import collections
 from app.pronunciation import evaluate_pronunciation
 import threading
 
@@ -10,6 +14,10 @@ class InputDialog:
     """自定义输入对话框，支持文本输入和语音输入"""
     def __init__(self, parent, title, prompt):
         self.result = None
+        self.is_recording = False
+        self.stop_recording_flag = False
+        self.audio_frames = []
+        self.recognition_thread = None
         self.dialog = tk.Toplevel(parent)
         self.dialog.title(title)
         self.dialog.geometry("500x350")
@@ -121,35 +129,119 @@ class InputDialog:
         self.status_label.pack(pady=5)
     
     def start_voice_input(self):
-        """开始语音输入"""
-        self.voice_button.config(state="disabled", text="🎤 正在录音...")
-        self.status_label.config(text="请开始说话...")
+        """切换语音输入状态（开始/结束录音）"""
+        if not self.is_recording:
+            self.begin_recording()
+        else:
+            self.end_recording()
+    
+    def begin_recording(self):
+        """开始录音"""
+        self.is_recording = True
+        self.stop_recording_flag = False
+        self.audio_frames = []
+        self.voice_button.config(text="⏹ 停止录音", bg="#f44336")
+        self.status_label.config(text="🎤 正在录音中...请说话，完成后点击「停止录音」", fg="red")
         self.dialog.update()
         
-        # 在新线程中进行语音识别，避免阻塞UI
-        def recognize_thread():
+        # 在后台线程中进行录音和识别
+        def record_and_recognize_thread():
             try:
-                recognized_text = recognize_speech_from_microphone()
-                
-                # 在主线程中更新UI
-                self.dialog.after(0, lambda: self.update_voice_result(recognized_text))
+                self._record_audio()
+                # 录音完成后自动识别
+                self._recognize_audio()
             except Exception as e:
                 self.dialog.after(0, lambda: self.update_voice_result(None, str(e)))
         
-        threading.Thread(target=recognize_thread, daemon=True).start()
+        self.recognition_thread = threading.Thread(target=record_and_recognize_thread, daemon=True)
+        self.recognition_thread.start()
+    
+    def end_recording(self):
+        """结束录音（用户点击停止按钮）"""
+        if self.is_recording:
+            self.stop_recording_flag = True
+            self.is_recording = False
+            self.voice_button.config(state="disabled", text="🎤 正在识别...", bg="#FF9800")
+            self.status_label.config(text="正在识别语音，请稍候...", fg="orange")
+            self.dialog.update()
+    
+    def _record_audio(self):
+        """使用 pyaudio 录制音频"""
+        CHUNK = 1024
+        FORMAT = pyaudio.paInt16
+        CHANNELS = 1
+        RATE = 16000
+        
+        p = pyaudio.PyAudio()
+        
+        try:
+            stream = p.open(format=FORMAT,
+                           channels=CHANNELS,
+                           rate=RATE,
+                           input=True,
+                           frames_per_buffer=CHUNK)
+            
+            while not self.stop_recording_flag:
+                try:
+                    data = stream.read(CHUNK, exception_on_overflow=False)
+                    self.audio_frames.append(data)
+                except Exception:
+                    break
+            
+            stream.stop_stream()
+            stream.close()
+            
+        finally:
+            p.terminate()
+    
+    def _recognize_audio(self):
+        """识别录制的音频"""
+        import speech_recognition as sr
+        
+        if not self.audio_frames:
+            self.dialog.after(0, lambda: self.update_voice_result(None, "未录制到音频"))
+            return
+        
+        # 将音频数据转换为 wave 格式
+        import io
+        import wave
+        
+        audio_buffer = io.BytesIO()
+        with wave.open(audio_buffer, 'wb') as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(pyaudio.PyAudio().get_sample_size(pyaudio.paInt16))
+            wf.setframerate(16000)
+            wf.writeframes(b''.join(self.audio_frames))
+        
+        audio_buffer.seek(0)
+        
+        # 使用 speech_recognition 识别
+        recognizer = sr.Recognizer()
+        
+        try:
+            with sr.AudioFile(audio_buffer) as source:
+                audio = recognizer.record(source)
+            
+            text = recognizer.recognize_google(audio, language="en-US")
+            self.dialog.after(0, lambda: self.update_voice_result(text))
+        except sr.UnknownValueError:
+            self.dialog.after(0, lambda: self.update_voice_result(None, None))
+        except sr.RequestError as e:
+            self.dialog.after(0, lambda: self.update_voice_result(None, str(e)))
     
     def update_voice_result(self, text, error=None):
         """更新语音识别结果"""
-        self.voice_button.config(state="normal", text="🎤 语音输入")
+        self.is_recording = False
+        self.voice_button.config(state="normal", text="🎤 语音输入", bg="#4CAF50")
         
         if error:
             self.status_label.config(text=f"语音识别错误: {error}", fg="red")
         elif text:
             self.text_entry.delete("1.0", tk.END)
             self.text_entry.insert(tk.END, text)
-            self.status_label.config(text="语音识别成功！", fg="green")
+            self.status_label.config(text="✓ 语音识别成功！可以点击「确认」提交", fg="green")
         else:
-            self.status_label.config(text="未能识别语音，请重试", fg="orange")
+            self.status_label.config(text="✗ 未能识别语音，请重试", fg="orange")
     
     def clear_input(self):
         """清空输入框"""
@@ -165,6 +257,7 @@ class InputDialog:
     
     def on_cancel(self):
         """取消按钮处理"""
+        self.is_recording = False  # 停止录音状态
         self.result = None
         self.dialog.destroy()
     
